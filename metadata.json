@@ -1,0 +1,6 @@
+{
+  "name": "MyQuiz AI",
+  "description": "Personal Question Bank Management and Online Examination Platform for extracting MCQs from uploaded papers, matching answer keys, and analyzing test performance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

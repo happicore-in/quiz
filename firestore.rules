@@ -1,0 +1,330 @@
+rules_version = '2';
+
+// MyQuiz AI — Hardened Deny-by-Default Owner-Only Firestore Security Rules
+// Target Firebase Project: quiz-754ff
+// Policy: Single private verified owner (no public registration, no anonymous access).
+// Review and deploy to quiz-754ff via Firebase Console or:
+//   firebase deploy --only firestore:rules --project quiz-754ff
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Strict private single-owner gate (blocks unverified emails and all public sign-ups)
+    function isVerifiedOwner() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'happicore.in@gmail.com';
+    }
+
+    function isDocOwner(data) {
+      return isVerifiedOwner() && data.ownerId == request.auth.uid;
+    }
+
+    function isTimestamp(val) {
+      return val is timestamp;
+    }
+
+    // 3. Entity Validation Blueprints (called on both create and update)
+    function isValidHealthCheck(data) {
+      return data.keys().hasAll(['ownerId', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.status is string && data.status in ['ok', 'testing'] && data.status.size() <= 32
+        && isTimestamp(data.createdAt)
+        && isTimestamp(data.updatedAt);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'preferredLanguage', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('preferredLanguage' in data) || (data.preferredLanguage is string && data.preferredLanguage in ['original', 'english', 'hindi', 'bilingual'] && data.preferredLanguage.size() <= 32))
+        && isTimestamp(data.createdAt)
+        && isTimestamp(data.updatedAt);
+    }
+
+    function isValidSubject(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'code', 'description', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && (!('code' in data) || (data.code is string && data.code.size() <= 32))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && isTimestamp(data.createdAt)
+        && isTimestamp(data.updatedAt);
+    }
+
+    function isValidQuestionBank(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'subjectId', 'importMethod', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'examName', 'subjectId', 'importMethod', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 240
+        && (!('examName' in data) || (data.examName is string && data.examName.size() <= 160))
+        && isValidId(data.subjectId)
+        && data.importMethod is string && data.importMethod in ['pdf', 'image', 'paste', 'manual', 'google_docs'] && data.importMethod.size() <= 32
+        && data.status is string && data.status in ['draft', 'published'] && data.status.size() <= 32
+        && isTimestamp(data.createdAt)
+        && isTimestamp(data.updatedAt);
+    }
+
+    function isValidQuestion(data) {
+      return data.keys().hasAll([
+          'ownerId', 'sourcePaperId', 'subjectId', 'questionNumber',
+          'originalText', 'optionA', 'optionB', 'optionC', 'optionD',
+          'sourceType', 'manuallyEdited', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'sourcePaperId', 'subjectId', 'questionNumber',
+          'originalText', 'optionA', 'optionB', 'optionC', 'optionD',
+          'correctAnswer', 'explanation', 'sourceType', 'manuallyEdited',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.sourcePaperId)
+        && isValidId(data.subjectId)
+        && data.questionNumber is int && data.questionNumber >= 1 && data.questionNumber <= 10000
+        && data.originalText is string && data.originalText.size() >= 1 && data.originalText.size() <= 4000
+        && data.optionA is string && data.optionA.size() <= 1000
+        && data.optionB is string && data.optionB.size() <= 1000
+        && data.optionC is string && data.optionC.size() <= 1000
+        && data.optionD is string && data.optionD.size() <= 1000
+        && (!('correctAnswer' in data) || (data.correctAnswer is string && data.correctAnswer in ['A', 'B', 'C', 'D', ''] && data.correctAnswer.size() <= 2))
+        && (!('explanation' in data) || (data.explanation is string && data.explanation.size() <= 4000))
+        && data.sourceType is string && data.sourceType in ['upload', 'manual', 'google_docs'] && data.sourceType.size() <= 32
+        && data.manuallyEdited is bool
+        && isTimestamp(data.createdAt)
+        && isTimestamp(data.updatedAt);
+    }
+
+    function isValidQuiz(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'published', 'durationMinutes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'published', 'durationMinutes', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.published is bool
+        && data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 600
+        && isTimestamp(data.createdAt)
+        && isTimestamp(data.updatedAt);
+    }
+
+    function isValidAttempt(data) {
+      return data.keys().hasAll(['ownerId', 'quizId', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'quizId', 'status', 'finalScore', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.quizId)
+        && data.status is string && data.status in ['in_progress', 'completed'] && data.status.size() <= 32
+        && (!('finalScore' in data) || data.finalScore is number)
+        && isTimestamp(data.createdAt)
+        && isTimestamp(data.updatedAt);
+    }
+
+    function isValidGoogleDocSource(data) {
+      return data.keys().hasAll(['ownerId', 'googleDocId', 'title', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'googleDocId', 'title', 'contentHash', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.googleDocId) && data.googleDocId.size() >= 15
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && (!('contentHash' in data) || (data.contentHash is string && data.contentHash.size() <= 128))
+        && isTimestamp(data.createdAt)
+        && isTimestamp(data.updatedAt);
+    }
+
+    // 4. Collection Rules (All Owner-Only, Zero Public Access)
+
+    match /_health_check/{checkId} {
+      allow get: if isValidId(checkId) && isDocOwner(existing());
+      allow list: if isVerifiedOwner() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner()
+        && isValidId(checkId)
+        && isValidHealthCheck(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner()
+        && isValidId(checkId)
+        && isValidHealthCheck(incoming())
+        && isDocOwner(existing())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(checkId) && isDocOwner(existing());
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedOwner() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerifiedOwner()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLanguage', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /subjects/{subjectId} {
+      allow get: if isValidId(subjectId) && isDocOwner(existing());
+      allow list: if isVerifiedOwner() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner()
+        && isValidId(subjectId)
+        && isValidSubject(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner()
+        && isValidId(subjectId)
+        && isValidSubject(incoming())
+        && isDocOwner(existing())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'description', 'updatedAt']);
+      allow delete: if isValidId(subjectId) && isDocOwner(existing());
+    }
+
+    match /questionBanks/{paperId} {
+      allow get: if isValidId(paperId) && isDocOwner(existing());
+      allow list: if isVerifiedOwner() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner()
+        && isValidId(paperId)
+        && isValidQuestionBank(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/subjects/$(incoming().subjectId));
+      allow update: if isVerifiedOwner()
+        && isValidId(paperId)
+        && isValidQuestionBank(incoming())
+        && isDocOwner(existing())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'examName', 'subjectId', 'status', 'updatedAt']);
+      allow delete: if isValidId(paperId) && isDocOwner(existing());
+    }
+
+    match /questions/{questionId} {
+      allow get: if isValidId(questionId) && isDocOwner(existing());
+      allow list: if isVerifiedOwner() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner()
+        && isValidId(questionId)
+        && isValidQuestion(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/questionBanks/$(incoming().sourcePaperId));
+      allow update: if isVerifiedOwner()
+        && isValidId(questionId)
+        && isValidQuestion(incoming())
+        && isDocOwner(existing())
+        && incoming().ownerId == existing().ownerId
+        && incoming().sourcePaperId == existing().sourcePaperId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'subjectId', 'questionNumber', 'originalText', 'optionA', 'optionB',
+          'optionC', 'optionD', 'correctAnswer', 'explanation', 'manuallyEdited', 'updatedAt'
+        ]);
+      allow delete: if isValidId(questionId) && isDocOwner(existing());
+    }
+
+    match /quizzes/{quizId} {
+      allow get: if isValidId(quizId) && isDocOwner(existing());
+      allow list: if isVerifiedOwner() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner()
+        && isValidId(quizId)
+        && isValidQuiz(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner()
+        && isValidId(quizId)
+        && isValidQuiz(incoming())
+        && isDocOwner(existing())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'published', 'durationMinutes', 'updatedAt']);
+      allow delete: if isValidId(quizId) && isDocOwner(existing());
+    }
+
+    match /attempts/{attemptId} {
+      allow get: if isValidId(attemptId) && isDocOwner(existing());
+      allow list: if isVerifiedOwner() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner()
+        && isValidId(attemptId)
+        && isValidAttempt(incoming())
+        && incoming().status == 'in_progress'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/quizzes/$(incoming().quizId));
+      allow update: if isVerifiedOwner()
+        && isValidId(attemptId)
+        && isValidAttempt(incoming())
+        && isDocOwner(existing())
+        && existing().status != 'completed'
+        && incoming().ownerId == existing().ownerId
+        && incoming().quizId == existing().quizId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'finalScore', 'updatedAt']);
+      allow delete: if isValidId(attemptId) && isDocOwner(existing());
+    }
+
+    match /googleDocumentSources/{sourceId} {
+      allow get: if isValidId(sourceId) && isDocOwner(existing());
+      allow list: if isVerifiedOwner() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner()
+        && isValidId(sourceId)
+        && isValidGoogleDocSource(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner()
+        && isValidId(sourceId)
+        && isValidGoogleDocSource(incoming())
+        && isDocOwner(existing())
+        && incoming().ownerId == existing().ownerId
+        && incoming().googleDocId == existing().googleDocId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'contentHash', 'updatedAt']);
+      allow delete: if isValidId(sourceId) && isDocOwner(existing());
+    }
+  }
+}

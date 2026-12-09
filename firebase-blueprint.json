@@ -1,0 +1,361 @@
+{
+  "entities": {
+    "HealthCheck": {
+      "title": "HealthCheck",
+      "description": "Temporary connectivity verification document owned by the single verified owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ok", "testing"],
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "status", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private owner profile record. Public registration is disabled.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["original", "english", "hindi", "bilingual"],
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "displayName", "createdAt", "updatedAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Exam subject taxonomy record owned by the workspace owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "createdAt", "updatedAt"]
+    },
+    "QuestionBank": {
+      "title": "QuestionBank",
+      "description": "Question paper or synced question set metadata owned by the workspace owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "examName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "importMethod": {
+          "type": "string",
+          "enum": ["pdf", "image", "paste", "manual", "google_docs"],
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "published"],
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "subjectId", "importMethod", "status", "createdAt", "updatedAt"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Single MCQ question record belonging to a QuestionBank.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourcePaperId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "questionNumber": {
+          "type": "integer"
+        },
+        "originalText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "optionA": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "optionB": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "optionC": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "optionD": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "correctAnswer": {
+          "type": "string",
+          "enum": ["A", "B", "C", "D", ""],
+          "maxLength": 2
+        },
+        "explanation": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["upload", "manual", "google_docs"],
+          "maxLength": 32
+        },
+        "manuallyEdited": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "sourcePaperId",
+        "subjectId",
+        "questionNumber",
+        "originalText",
+        "optionA",
+        "optionB",
+        "optionC",
+        "optionD",
+        "sourceType",
+        "manuallyEdited",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Quiz": {
+      "title": "Quiz",
+      "description": "Quiz configuration created by the workspace owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "durationMinutes": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "published", "durationMinutes", "createdAt", "updatedAt"]
+    },
+    "QuizAttempt": {
+      "title": "QuizAttempt",
+      "description": "Quiz attempt record owned by the workspace owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "quizId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["in_progress", "completed"],
+          "maxLength": 32
+        },
+        "finalScore": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "quizId", "status", "createdAt", "updatedAt"]
+    },
+    "GoogleDocumentSource": {
+      "title": "GoogleDocumentSource",
+      "description": "Linked Google Docs registry metadata (never stores OAuth tokens).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "googleDocId": {
+          "type": "string",
+          "minLength": 15,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "contentHash": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "googleDocId", "title", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/_health_check/{checkId}": {
+      "schema": { "$ref": "#/entities/HealthCheck" },
+      "description": "Owner-only connectivity verification documents."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner profile document (no public registration)."
+    },
+    "/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Owner-only subject taxonomy collection."
+    },
+    "/questionBanks/{paperId}": {
+      "schema": { "$ref": "#/entities/QuestionBank" },
+      "description": "Owner-only question papers and synced Google Docs sets."
+    },
+    "/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Owner-only MCQ question bank items."
+    },
+    "/quizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/Quiz" },
+      "description": "Owner-only quiz definitions."
+    },
+    "/attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/QuizAttempt" },
+      "description": "Owner-only quiz attempt records."
+    },
+    "/googleDocumentSources/{sourceId}": {
+      "schema": { "$ref": "#/entities/GoogleDocumentSource" },
+      "description": "Owner-only linked Google Docs source registry (zero OAuth tokens)."
+    }
+  }
+}

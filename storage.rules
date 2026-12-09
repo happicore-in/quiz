@@ -1,0 +1,47 @@
+rules_version = '2';
+
+// MyQuiz AI — Deny-by-Default Owner-Only Firebase Storage Security Rules
+// Target Firebase Project: quiz-754ff (Storage is optional until enabled in Firebase Console)
+// Deploy when Storage is enabled:
+//   firebase deploy --only storage --project quiz-754ff
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Global default-deny safety net
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isVerifiedOwner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'happicore.in@gmail.com';
+    }
+
+    function isAllowedUploadType() {
+      return request.resource.contentType in [
+        'application/pdf',
+        'image/png',
+        'image/jpeg',
+        'image/webp'
+      ];
+    }
+
+    // Owner-scoped question paper & scanned image uploads (max 25 MB)
+    match /users/{userId}/uploads/{fileName} {
+      allow read: if isVerifiedOwner()
+        && request.auth.uid == userId
+        && fileName.size() >= 1 && fileName.size() <= 200;
+
+      allow create, update: if isVerifiedOwner()
+        && request.auth.uid == userId
+        && fileName.size() >= 1 && fileName.size() <= 200
+        && request.resource.size <= 25 * 1024 * 1024
+        && isAllowedUploadType();
+
+      allow delete: if isVerifiedOwner()
+        && request.auth.uid == userId;
+    }
+  }
+}
