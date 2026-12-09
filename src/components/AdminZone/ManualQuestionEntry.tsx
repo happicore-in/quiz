@@ -40,9 +40,18 @@ interface ManualQuestionCard {
   correctAnswer: OptionKey | null;
   explanation: string | null;
   rawSourceText: string;
+  duplicateNote?: string | null;
 }
 
 const OPTION_KEYS: OptionKey[] = ['A', 'B', 'C', 'D'];
+
+function normalizeHashLocal(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\s\p{P}\p{S}]+/gu, '')
+    .trim()
+    .slice(0, 240);
+}
 
 function makeLocalKey(): string {
   return `mq_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -130,7 +139,7 @@ export function ManualQuestionEntry({
   const [editingQuestionKeys, setEditingQuestionKeys] = useState<Record<string, boolean>>({});
   const [editingOptionKeys, setEditingOptionKeys] = useState<Record<string, boolean>>({});
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
-  const [cardFilter, setCardFilter] = useState<'all' | 'unanswered' | 'incomplete'>('all');
+  const [cardFilter, setCardFilter] = useState<'all' | 'unanswered' | 'incomplete' | 'duplicate'>('all');
 
   const [processing, setProcessing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -212,6 +221,7 @@ export function ManualQuestionEntry({
     let answered = 0;
     let missingOptions = 0;
     let missingStatement = 0;
+    let duplicates = 0;
     for (const c of cards) {
       if (c.correctAnswer && getOptionValue(c, c.correctAnswer).trim()) {
         answered++;
@@ -222,6 +232,9 @@ export function ManualQuestionEntry({
       if (!c.originalText.trim()) {
         missingStatement++;
       }
+      if (c.duplicateNote) {
+        duplicates++;
+      }
     }
     return {
       total: cards.length,
@@ -229,6 +242,7 @@ export function ManualQuestionEntry({
       unanswered: cards.length - answered,
       missingOptions,
       missingStatement,
+      duplicates,
     };
   }, [cards]);
 
@@ -238,6 +252,9 @@ export function ManualQuestionEntry({
     }
     if (cardFilter === 'incomplete') {
       return cards.filter((c) => !c.originalText.trim() || getMissingOptionKeys(c).length > 0);
+    }
+    if (cardFilter === 'duplicate') {
+      return cards.filter((c) => Boolean(c.duplicateNote));
     }
     return cards;
   }, [cards, cardFilter]);
@@ -280,28 +297,52 @@ export function ManualQuestionEntry({
         return;
       }
 
-      const newCards: ManualQuestionCard[] = res.items.map((item) => ({
-        localKey: makeLocalKey(),
-        questionNumber: item.questionNumber,
-        originalText: item.originalText ?? '',
-        optionA: item.optionA ?? '',
-        optionB: item.optionB ?? '',
-        optionC: item.optionC ?? '',
-        optionD: item.optionD ?? '',
-        // Never automatically guess or pre-select a correct answer
-        correctAnswer: null,
-        explanation: item.explanation ?? null,
-        rawSourceText: item.rawSourceText ?? '',
-      }));
+      const existingStagedHashes = new Set(
+        cards.map((c) => normalizeHashLocal(c.originalText)).filter(Boolean)
+      );
+
+      const newCards: ManualQuestionCard[] = res.items.map((item) => {
+        const serverDupNote =
+          (item.flaggedIssues ?? []).find((iss) => iss.toLowerCase().includes('duplicate')) ?? null;
+        const localHash = normalizeHashLocal(item.originalText ?? '');
+        const stagedDupNote =
+          !serverDupNote && localHash && existingStagedHashes.has(localHash)
+            ? 'Possible duplicate of a question already in your current list'
+            : null;
+        if (localHash) existingStagedHashes.add(localHash);
+
+        return {
+          localKey: makeLocalKey(),
+          questionNumber: item.questionNumber,
+          originalText: item.originalText ?? '',
+          optionA: item.optionA ?? '',
+          optionB: item.optionB ?? '',
+          optionC: item.optionC ?? '',
+          optionD: item.optionD ?? '',
+          // Never automatically guess or pre-select a correct answer
+          correctAnswer: null,
+          explanation: item.explanation ?? null,
+          rawSourceText: item.rawSourceText ?? '',
+          duplicateNote: serverDupNote || stagedDupNote,
+        };
+      });
 
       setCards((prev) => renumberCards([...prev, ...newCards]));
       setRawPasteText('');
 
       const missingCount = newCards.filter((c) => getMissingOptionKeys(c).length > 0).length;
+      const dupDetectedCount = newCards.filter((c) => Boolean(c.duplicateNote)).length;
+      const warnings: string[] = [];
+      if (missingCount > 0) {
+        warnings.push(`${missingCount} with missing options`);
+      }
+      if (dupDetectedCount > 0) {
+        warnings.push(`${dupDetectedCount} possible duplicate${dupDetectedCount === 1 ? '' : 's'} flagged`);
+      }
       setStatusNotice(
         `Added ${newCards.length} question${newCards.length === 1 ? '' : 's'} for ${selectedExam.shortLabel} · ${resolvedSubjectName}.${
-          missingCount > 0
-            ? ` ${missingCount} question${missingCount === 1 ? ' has' : 's have'} missing options flagged for editing.`
+          warnings.length > 0
+            ? ` ${warnings.join(' · ')}.`
             : ' Select the correct answer below each question.'
         }`
       );
@@ -317,6 +358,9 @@ export function ManualQuestionEntry({
       prev.map((c) => {
         if (c.localKey !== localKey) return c;
         const next = { ...c, ...patch };
+        if (patch.originalText !== undefined && patch.duplicateNote === undefined) {
+          next.duplicateNote = null;
+        }
         // If selected answer's option was cleared, clear correctAnswer too
         if (next.correctAnswer && !getOptionValue(next, next.correctAnswer).trim()) {
           next.correctAnswer = null;
@@ -325,6 +369,16 @@ export function ManualQuestionEntry({
       })
     );
     setPublishAttentionList((prev) => prev.filter((item) => item.localKey !== localKey));
+  };
+
+  const handleRemoveDuplicates = () => {
+    const dupKeys = new Set(cards.filter((c) => Boolean(c.duplicateNote)).map((c) => c.localKey));
+    if (dupKeys.size === 0) return;
+    setCards((prev) => renumberCards(prev.filter((c) => !dupKeys.has(c.localKey))));
+    setSelectedKeys((prev) => prev.filter((k) => !dupKeys.has(k)));
+    setPublishAttentionList((prev) => prev.filter((item) => !dupKeys.has(item.localKey)));
+    if (cardFilter === 'duplicate') setCardFilter('all');
+    setStatusNotice(`Removed ${dupKeys.size} flagged duplicate question${dupKeys.size === 1 ? '' : 's'}.`);
   };
 
   const handleDeleteCard = (localKey: string) => {
@@ -816,6 +870,16 @@ export function ManualQuestionEntry({
                     </span>
                   </>
                 )}
+                {stats.duplicates > 0 && (
+                  <>
+                    <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-[#D97706] dark:text-amber-400">
+                      {stats.duplicates} Duplicate{stats.duplicates === 1 ? '' : 's'}
+                    </span>
+                  </>
+                )}
               </div>
               {selectedExam && resolvedSubjectName && (
                 <p className="text-xs text-[#64748B] dark:text-slate-400">
@@ -833,6 +897,7 @@ export function ManualQuestionEntry({
                     ['all', `All (${stats.total})`],
                     ['unanswered', `Needs Answer (${stats.unanswered})`],
                     ['incomplete', `Missing Options (${stats.missingOptions})`],
+                    ...(stats.duplicates > 0 ? ([['duplicate', `Duplicates (${stats.duplicates})`]] as const) : []),
                   ] as const
                 ).map(([filterKey, label]) => (
                   <button
@@ -849,6 +914,19 @@ export function ManualQuestionEntry({
                   </button>
                 ))}
               </div>
+
+              {stats.duplicates > 0 && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  data-testid="manual-remove-duplicates-btn"
+                  onClick={handleRemoveDuplicates}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Remove Duplicates ({stats.duplicates})
+                </Button>
+              )}
 
               <Button
                 type="button"
@@ -1021,6 +1099,35 @@ export function ManualQuestionEntry({
                       </Button>
                     </div>
                   </div>
+
+                  {/* Duplicate Detection Notice */}
+                  {card.duplicateNote && (
+                    <div
+                      data-testid={`manual-duplicate-notice-${qNum}`}
+                      className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-lg px-3 py-2"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        {card.duplicateNote}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => updateCard(card.localKey, { duplicateNote: null })}
+                          className="font-medium text-slate-600 dark:text-slate-300 hover:underline cursor-pointer"
+                        >
+                          Keep anyway
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCard(card.localKey)}
+                          className="font-semibold text-[#DC2626] dark:text-red-400 hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Question Statement */}
                   {isEditingQ ? (

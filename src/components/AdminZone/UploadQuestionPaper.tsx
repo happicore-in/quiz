@@ -123,7 +123,7 @@ export function UploadQuestionPaper({
   const configuredOcrProvider = settings.ocrProvider ?? 'auto';
   const configuredOcrLanguage = settings.ocrLanguage ?? 'hin+eng';
   const configuredOcrPreprocess = settings.ocrPreprocess !== false;
-  const [entryMode, setEntryMode] = useState<'upload' | 'paste'>('upload');
+  const [entryMode, setEntryMode] = useState<'upload' | 'paste'>('paste');
   const [manualEditDetail, setManualEditDetail] = useState<PaperWorkflowDetail | null>(null);
   const [step, setStep] = useState<WorkflowStep>(1);
   const [activePaperId, setActivePaperId] = useState<string | null>(editingPaperId ?? null);

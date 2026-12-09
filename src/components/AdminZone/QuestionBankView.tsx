@@ -589,10 +589,22 @@ export function QuestionBankView({
                         <Button
                           variant="ghost"
                           size="sm"
+                          disabled={busy}
                           className="text-[#DC2626] hover:text-red-700"
                           onClick={async () => {
-                            await api.deleteQuestion(q.id);
-                            await onRefreshAll();
+                            setBusy(true);
+                            setErrorMsg(null);
+                            setNoticeMsg(null);
+                            try {
+                              await api.deleteQuestion(q.id);
+                              setSelectedIds((prev) => prev.filter((id) => id !== q.id));
+                              setNoticeMsg(`Deleted Q${q.questionNumber}.`);
+                              await onRefreshAll();
+                            } catch (err) {
+                              setErrorMsg(err instanceof Error ? err.message : 'Failed to delete question.');
+                            } finally {
+                              setBusy(false);
+                            }
                           }}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -705,13 +717,29 @@ function EditQuestionModal({
   const [verificationStatus, setVerificationStatus] = useState<VerificationStatus>(question.verificationStatus);
   const [answerStatus, setAnswerStatus] = useState<AnswerStatus>(question.answerStatus);
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const filteredChapters = chapters.filter((c) => c.subjectId === subjectId);
+  const subjectOptions = useMemo(() => {
+    if (subjects.some((s) => s.id === subjectId)) return subjects;
+    return [
+      {
+        id: subjectId,
+        name: question.subjectName || 'Unclassified',
+        code: '',
+        description: '',
+        createdAt: '',
+      },
+      ...subjects,
+    ];
+  }, [subjects, subjectId, question.subjectName]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setModalError(null);
     try {
+      const selectedSubj = subjectOptions.find((s) => s.id === subjectId);
       await api.updateQuestion(question.id, {
         questionNumber,
         originalText,
@@ -723,6 +751,7 @@ function EditQuestionModal({
         correctAnswer: (correctAnswer || null) as OptionKey | null,
         explanation: explanation.trim() || null,
         subjectId,
+        subjectName: selectedSubj?.name ?? question.subjectName,
         chapterId: chapterId || null,
         sectionLabel: sectionLabel.trim() || null,
         language,
@@ -732,6 +761,8 @@ function EditQuestionModal({
         flaggedIssues: [],
       });
       await onSaved();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Failed to save question changes.');
     } finally {
       setSaving(false);
     }
@@ -740,6 +771,11 @@ function EditQuestionModal({
   return (
     <Dialog open onClose={onClose} title={`Edit Question Q${question.questionNumber}`} maxWidth="max-w-3xl">
       <form onSubmit={handleSave} className="space-y-4">
+        {modalError && (
+          <div className="text-xs text-[#DC2626] bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-lg px-3 py-2">
+            {modalError}
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Q#</label>
@@ -758,7 +794,7 @@ function EditQuestionModal({
                 setChapterId('');
               }}
             >
-              {subjects.map((s) => (
+              {subjectOptions.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>

@@ -82,11 +82,19 @@ export function claimInitialPasscode(passcode: string): { ok: boolean; error?: s
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(passcode, salt, 64).toString('hex');
   const now = new Date().toISOString();
-  db.prepare('INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?)').run(
-    'admin_credential',
-    JSON.stringify({ salt, hash, claimedAt: now }),
-    now
-  );
+  try {
+    db.prepare('INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?)').run(
+      'admin_credential',
+      JSON.stringify({ salt, hash, claimedAt: now }),
+      now
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.toLowerCase().includes('unique') || msg.toLowerCase().includes('primary key')) {
+      return { ok: false, error: 'Passcode has already been configured.' };
+    }
+    throw err;
+  }
   return { ok: true };
 }
 
@@ -256,10 +264,22 @@ export function clearSessionCookie(req: Request, res: Response): void {
   res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=; ${attrs}`);
 }
 
+export function getAllowedOrigins(): Set<string> {
+  const raw = process.env.ALLOWED_ORIGINS || '';
+  const origins = raw
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter((o) => o.startsWith('https://') || o.startsWith('http://localhost') || o.startsWith('http://127.0.0.1'));
+  return new Set(origins);
+}
+
 function hasValidCsrfCheck(req: Request): boolean {
   const requestedWith = String(req.headers['x-requested-with'] || '');
   if (requestedWith === 'MyQuizAI') return true;
   const origin = req.headers.origin;
+  if (origin && getAllowedOrigins().has(origin.replace(/\/+$/, ''))) {
+    return true;
+  }
   const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
   if (origin && host) {
     try {

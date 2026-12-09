@@ -12,8 +12,10 @@ import type {
   Subject,
   WorkspaceId,
 } from './types.ts';
-import { api, registerUnauthorizedHandler, setAuthToken } from './lib/api.ts';
+import { onAuthStateChanged, signInWithCustomToken, signOut } from 'firebase/auth';
+import { api, registerFirebaseTokenHandler, registerUnauthorizedHandler, setAuthToken } from './lib/api.ts';
 import { getFirebaseApp, getFirebaseAuth, getFirestoreDb } from './lib/firebase.ts';
+import { subscribeToQuestionBankRealtime } from './lib/firestoreSync.ts';
 import { AuthGate } from './components/AuthGate.tsx';
 import { WorkspaceSelector } from './components/WorkspaceSelector.tsx';
 import { AppShell, type NavRoute } from './components/AppShell.tsx';
@@ -91,6 +93,45 @@ export default function App() {
   const [viewingResultDetail, setViewingResultDetail] = useState<AttemptDetail | null>(null);
   const [loadingData, setLoadingData] = useState(false);
 
+  const activeCustomTokenRef = useRef<string | null>(null);
+  const unsubscribeFirestoreListenersRef = useRef<(() => void) | null>(null);
+  const realtimeFirestoreActiveRef = useRef<boolean>(false);
+  const lastRevocationCheckAtRef = useRef<number>(0);
+
+  const detachListenersAndSignOutFirebase = useCallback(async () => {
+    realtimeFirestoreActiveRef.current = false;
+    try {
+      unsubscribeFirestoreListenersRef.current?.();
+      unsubscribeFirestoreListenersRef.current = null;
+    } catch {
+      // ignore listener teardown errors
+    }
+    activeCustomTokenRef.current = null;
+    try {
+      const auth = getFirebaseAuth();
+      if (auth?.currentUser) {
+        await signOut(auth);
+      }
+    } catch {
+      // non-fatal if Firebase Auth is not initialized
+    }
+  }, []);
+
+  const clearLocalSessionAndLock = useCallback(
+    (notice: string) => {
+      void detachListenersAndSignOutFirebase();
+      setAuthToken(null);
+      setAuthenticated(false);
+      setActiveWorkspace(null);
+      setWorkspaceReady(false);
+      hasResolvedInitialWorkspaceRef.current = false;
+      setEditingPaperId(null);
+      setViewingResultDetail(null);
+      setSessionNotice(notice);
+    },
+    [detachListenersAndSignOutFirebase]
+  );
+
   // Sync theme on <html>
   useEffect(() => {
     const root = document.documentElement;
@@ -102,16 +143,57 @@ export default function App() {
   }, [settings.theme]);
 
   useEffect(() => {
+    registerFirebaseTokenHandler(async (customToken: string) => {
+      if (!customToken || activeCustomTokenRef.current === customToken) return;
+      const auth = getFirebaseAuth();
+      if (!auth) return;
+      activeCustomTokenRef.current = customToken;
+      try {
+        await signInWithCustomToken(auth, customToken);
+      } catch {
+        activeCustomTokenRef.current = null;
+      }
+    });
+    return () => registerFirebaseTokenHandler(null);
+  }, []);
+
+  useEffect(() => {
     registerUnauthorizedHandler(() => {
-      setAuthToken(null);
-      setAuthenticated(false);
-      setActiveWorkspace(null);
-      setWorkspaceReady(false);
-      hasResolvedInitialWorkspaceRef.current = false;
-      setSessionNotice('Your session expired or was locked. Unlock to resume your workspace.');
+      clearLocalSessionAndLock('Your session expired or was revoked. Unlock to resume your workspace.');
     });
     return () => registerUnauthorizedHandler(null);
-  }, []);
+  }, [clearLocalSessionAndLock]);
+
+  // Synchronize explicit logout across sibling tabs in the same browser (non-secret signal only)
+  useEffect(() => {
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        channel = new BroadcastChannel('myquiz_auth');
+        channel.onmessage = (event) => {
+          if (event.data?.type === 'logout') {
+            clearLocalSessionAndLock('Workspace locked in another tab. Unlock with your passcode to continue.');
+          }
+        };
+      } catch {
+        channel = null;
+      }
+    }
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'myquiz_auth_logout_at' && e.newValue) {
+        clearLocalSessionAndLock('Workspace locked in another tab. Unlock with your passcode to continue.');
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      try {
+        channel?.close();
+      } catch {
+        // ignore
+      }
+    };
+  }, [clearLocalSessionAndLock]);
 
   const checkAuth = useCallback(async () => {
     try {
@@ -119,15 +201,24 @@ export default function App() {
       setConfigured(st.configured);
       setAuthSource(st.authSource);
       setAuthenticated(st.authenticated);
+      if (!st.authenticated) {
+        void detachListenersAndSignOutFirebase();
+      }
+      setSessionNotice(null);
+    } catch (err) {
+      setSessionNotice(
+        err instanceof Error
+          ? err.message
+          : 'Unable to reach the MyQuiz AI backend API (/api/auth/status).'
+      );
     } finally {
       setAuthChecked(true);
     }
-  }, []);
+  }, [detachListenersAndSignOutFirebase]);
 
   useEffect(() => {
-    checkAuth();
-    // Initialize primary Firebase app (`quiz-754ff`) Auth + Firestore once silently.
-    // Storage remains optional/deferred and SQLite remains the primary database.
+    // Initialize primary Firebase app (`quiz-754ff`) Auth + Firestore once silently
+    // before checking auth so custom-token sign-in can attach immediately on status success.
     try {
       const fbApp = getFirebaseApp();
       if (fbApp) {
@@ -135,39 +226,154 @@ export default function App() {
         getFirestoreDb();
       }
     } catch {
-      // Non-fatal: SQLite & passcode workspace always remain operational.
+      // Non-fatal: passcode workspace remains operational.
     }
+    void checkAuth();
   }, [checkAuth]);
 
+  // Lightweight server-side revocation check when returning to a tab (never an inactivity timeout;
+  // transient network errors never lock the user out).
+  useEffect(() => {
+    if (!authenticated) return;
+    const verifyNotRevoked = async () => {
+      const now = Date.now();
+      if (now - lastRevocationCheckAtRef.current < 5000) return;
+      lastRevocationCheckAtRef.current = now;
+      try {
+        const st = await api.authStatus();
+        if (!st.authenticated) {
+          clearLocalSessionAndLock('Your session was signed out or passcode was changed. Unlock to continue.');
+        }
+      } catch {
+        // Ignore offline/transient failures so valid sessions are never interrupted
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void verifyNotRevoked();
+      }
+    };
+    const onFocus = () => {
+      void verifyNotRevoked();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [authenticated, clearLocalSessionAndLock]);
+
+  // Real-time Firestore onSnapshot listeners for Question Bank (subjects, questionBanks, questions)
+  // when signed in with the Vercel-minted `myquiz_owner` Firebase Custom Token.
+  // Automatically detaches on logout, passcode change, revocation, or unmount.
+  useEffect(() => {
+    if (!authenticated) {
+      realtimeFirestoreActiveRef.current = false;
+      unsubscribeFirestoreListenersRef.current?.();
+      unsubscribeFirestoreListenersRef.current = null;
+      return;
+    }
+
+    const auth = getFirebaseAuth();
+    const db = getFirestoreDb();
+    if (!auth || !db) return;
+
+    const attachForOwner = (uid: string | null | undefined) => {
+      unsubscribeFirestoreListenersRef.current?.();
+      unsubscribeFirestoreListenersRef.current = null;
+
+      if (uid !== 'myquiz_owner') {
+        realtimeFirestoreActiveRef.current = false;
+        return;
+      }
+
+      realtimeFirestoreActiveRef.current = true;
+      unsubscribeFirestoreListenersRef.current = subscribeToQuestionBankRealtime(db, {
+        onSubjects: setSubjects,
+        onPapers: setPapers,
+        onQuestions: setQuestions,
+        onPermissionDenied: () => {
+          void (async () => {
+            try {
+              const st = await api.authStatus();
+              if (!st.authenticated) {
+                clearLocalSessionAndLock(
+                  'Your session was revoked or passcode was changed. Unlock to resume your workspace.'
+                );
+              }
+            } catch {
+              // ignore transient network failures
+            }
+          })();
+        },
+      });
+    };
+
+    const unsubAuth = onAuthStateChanged(auth, (user) => {
+      attachForOwner(user?.uid);
+    });
+
+    if (auth.currentUser?.uid === 'myquiz_owner' && !unsubscribeFirestoreListenersRef.current) {
+      attachForOwner(auth.currentUser.uid);
+    }
+
+    return () => {
+      unsubAuth();
+      realtimeFirestoreActiveRef.current = false;
+      unsubscribeFirestoreListenersRef.current?.();
+      unsubscribeFirestoreListenersRef.current = null;
+    };
+  }, [authenticated, clearLocalSessionAndLock]);
+
+  // Non-blocking startup loader: deferred modules (quizzes, attempts, documents, analytics,
+  // chapters, settings) safely fall back to defaults if unavailable so Question Zone & Admin Zone
+  // always load cleanly on Vercel without hanging on 404s.
+  // When Firestore real-time listeners are active, subjects/papers/questions stream live via onSnapshot.
   const refreshAll = useCallback(async () => {
     setLoadingData(true);
     try {
-      const [subs, chaps, pps, qs, qzs, atts, docs, ana, sets] = await Promise.all([
-        api.getSubjects(),
+      const useRealtimeBank = realtimeFirestoreActiveRef.current;
+      const [
+        subsRes,
+        chapsRes,
+        ppsRes,
+        qsRes,
+        qzsRes,
+        attsRes,
+        docsRes,
+        anaRes,
+        setsRes,
+      ] = await Promise.allSettled([
+        useRealtimeBank ? Promise.reject(new Error('realtime')) : api.getSubjects(),
         api.getChapters(),
-        api.getPapers(),
-        api.getQuestions(),
+        useRealtimeBank ? Promise.reject(new Error('realtime')) : api.getPapers(),
+        useRealtimeBank ? Promise.reject(new Error('realtime')) : api.getQuestions(),
         api.getQuizzes(),
         api.getAttempts(),
         api.getDocuments(),
         api.getAnalyticsOverview(),
         api.getSettings(),
       ]);
-      setSubjects(subs);
-      setChapters(chaps);
-      setPapers(pps);
-      setQuestions(qs);
-      setQuizzes(qzs);
-      setAttempts(atts);
-      setDocuments(docs);
-      setAnalytics(ana);
-      setSettings(sets);
+
+      if (!realtimeFirestoreActiveRef.current) {
+        if (subsRes.status === 'fulfilled') setSubjects(subsRes.value);
+        if (ppsRes.status === 'fulfilled') setPapers(ppsRes.value);
+        if (qsRes.status === 'fulfilled') setQuestions(qsRes.value);
+      }
+      if (chapsRes.status === 'fulfilled') setChapters(chapsRes.value);
+      if (qzsRes.status === 'fulfilled') setQuizzes(qzsRes.value);
+      if (attsRes.status === 'fulfilled') setAttempts(attsRes.value);
+      if (docsRes.status === 'fulfilled') setDocuments(docsRes.value);
+      if (anaRes.status === 'fulfilled') setAnalytics(anaRes.value);
+      const resolvedSettings = setsRes.status === 'fulfilled' ? setsRes.value : DEFAULT_SETTINGS;
+      if (setsRes.status === 'fulfilled') setSettings(resolvedSettings);
 
       if (!hasResolvedInitialWorkspaceRef.current) {
         hasResolvedInitialWorkspaceRef.current = true;
-        if (sets.rememberWorkspace && sets.lastWorkspace) {
-          setActiveWorkspace(sets.lastWorkspace);
-          setRoute(defaultRouteForWorkspace(sets.lastWorkspace));
+        if (resolvedSettings.rememberWorkspace && resolvedSettings.lastWorkspace) {
+          setActiveWorkspace(resolvedSettings.lastWorkspace);
+          setRoute(defaultRouteForWorkspace(resolvedSettings.lastWorkspace));
         } else {
           setActiveWorkspace(null);
         }
@@ -180,7 +386,7 @@ export default function App() {
 
   useEffect(() => {
     if (authenticated) {
-      refreshAll();
+      void refreshAll();
     }
   }, [authenticated, refreshAll]);
 
@@ -286,14 +492,17 @@ export default function App() {
     } catch {
       // clear local auth state regardless
     }
-    setAuthToken(null);
-    setActiveWorkspace(null);
-    setWorkspaceReady(false);
-    hasResolvedInitialWorkspaceRef.current = false;
-    setEditingPaperId(null);
-    setViewingResultDetail(null);
-    setSessionNotice('Workspace locked. Unlock with your passcode to continue.');
-    setAuthenticated(false);
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('myquiz_auth');
+        ch.postMessage({ type: 'logout' });
+        ch.close();
+      }
+      window.localStorage.setItem('myquiz_auth_logout_at', String(Date.now()));
+    } catch {
+      // non-fatal if storage/broadcast unavailable
+    }
+    clearLocalSessionAndLock('Workspace locked. Unlock with your passcode to continue.');
   };
 
   const handleOpenPaperForReview = useCallback((paperId: string) => {

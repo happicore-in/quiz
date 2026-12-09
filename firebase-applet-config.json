@@ -3,6 +3,7 @@
   "appId": "1:210797142654:web:45fe9044b4073f989e2e2f",
   "apiKey": "AIzaSyDoT2KOaKHJkMzqQ-raVm2NjhLgwGIJT5M",
   "authDomain": "bamboo-palisade-ncf5x.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-myquizai-18510aa3-1438-4f9b-92f4-b66fd80f8272",
   "storageBucket": "bamboo-palisade-ncf5x.firebasestorage.app",
   "messagingSenderId": "210797142654",
   "measurementId": "",

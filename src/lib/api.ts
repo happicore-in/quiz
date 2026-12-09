@@ -29,6 +29,7 @@ import type {
 
 let memoryToken: string | null = null;
 let unauthorizedHandler: (() => void) | null = null;
+let firebaseTokenHandler: ((customToken: string) => void | Promise<void>) | null = null;
 
 export function setAuthToken(token: string | null) {
   memoryToken = token;
@@ -40,6 +41,10 @@ export function getAuthToken(): string | null {
 
 export function registerUnauthorizedHandler(cb: (() => void) | null) {
   unauthorizedHandler = cb;
+}
+
+export function registerFirebaseTokenHandler(cb: ((customToken: string) => void | Promise<void>) | null) {
+  firebaseTokenHandler = cb;
 }
 
 export interface BackupValidationReport {
@@ -94,6 +99,21 @@ export interface UnifiedPaperSaveResponse {
   publishedQuizId: string | null;
 }
 
+const API_BASE_URL = String(
+  typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_API_BASE_URL ?? '' : ''
+)
+  .trim()
+  .replace(/\/+$/, '');
+
+function resolveApiUrl(path: string): string {
+  if (!API_BASE_URL) return path;
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+function getFetchCredentials(): RequestCredentials {
+  return API_BASE_URL ? 'include' : 'same-origin';
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('X-Requested-With', 'MyQuizAI');
@@ -104,7 +124,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(path, { ...init, credentials: 'same-origin', headers });
+  const res = await fetch(resolveApiUrl(path), { ...init, credentials: getFetchCredentials(), headers });
   const text = await res.text();
   let data: unknown = null;
   try {
@@ -127,40 +147,77 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const errMsg =
       typeof data === 'object' && data !== null && 'error' in data
         ? String((data as { error: unknown }).error)
-        : `Request failed with status ${res.status}`;
+        : res.status === 404 && path.startsWith('/api/')
+          ? `Backend API endpoint ${path} returned 404. Ensure the Vercel API functions or local backend server are running.`
+          : `Request failed with status ${res.status}`;
     throw new Error(errMsg);
   }
   return data as T;
 }
 
+async function notifyFirebaseCustomToken<T extends { firebaseCustomToken?: string | null }>(res: T): Promise<T> {
+  if (res?.firebaseCustomToken && firebaseTokenHandler) {
+    try {
+      await firebaseTokenHandler(res.firebaseCustomToken);
+    } catch {
+      // Non-fatal: cookie-authenticated API calls continue even if client Firebase SDK is unavailable
+    }
+  }
+  return res;
+}
+
 export const api = {
   // Auth
-  authStatus: () =>
-    request<{
+  authStatus: async () => {
+    const res = await request<{
       configured: boolean;
       authSource: 'env' | 'claimed' | 'unconfigured';
       authenticated: boolean;
       sessionSecretConfigured?: boolean;
-    }>('/api/auth/status'),
-  setupPasscode: (passcode: string) =>
-    request<{ token: string; configured: boolean }>('/api/auth/setup', {
+      firebaseCustomToken?: string | null;
+      sessionEpoch?: number;
+    }>('/api/auth/status');
+    return notifyFirebaseCustomToken(res);
+  },
+  setupPasscode: async (passcode: string) => {
+    const res = await request<{
+      token: string;
+      configured: boolean;
+      firebaseCustomToken?: string | null;
+      sessionEpoch?: number;
+    }>('/api/auth/setup', {
       method: 'POST',
       body: JSON.stringify({ passcode }),
-    }),
-  login: (passcode: string) =>
-    request<{ token: string }>('/api/auth/login', {
+    });
+    return notifyFirebaseCustomToken(res);
+  },
+  login: async (passcode: string) => {
+    const res = await request<{
+      token: string;
+      firebaseCustomToken?: string | null;
+      sessionEpoch?: number;
+    }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ passcode }),
-    }),
+    });
+    return notifyFirebaseCustomToken(res);
+  },
   logout: () =>
     request<{ ok: boolean }>('/api/auth/logout', {
       method: 'POST',
     }),
-  changePasscode: (currentPasscode: string, nextPasscode: string) =>
-    request<{ ok: boolean; token?: string }>('/api/auth/change-passcode', {
+  changePasscode: async (currentPasscode: string, nextPasscode: string) => {
+    const res = await request<{
+      ok: boolean;
+      token?: string;
+      firebaseCustomToken?: string | null;
+      sessionEpoch?: number;
+    }>('/api/auth/change-passcode', {
       method: 'POST',
       body: JSON.stringify({ currentPasscode, nextPasscode }),
-    }),
+    });
+    return notifyFirebaseCustomToken(res);
+  },
 
   // Subjects & Chapters
   getSubjects: () => request<Subject[]>('/api/subjects'),
@@ -189,8 +246,8 @@ export const api = {
   fetchDocumentBlob: async (docId: string): Promise<{ blob: Blob; mimeType: string }> => {
     const headers = new Headers({ 'X-Requested-With': 'MyQuizAI' });
     if (memoryToken) headers.set('Authorization', `Bearer ${memoryToken}`);
-    const res = await fetch(`/api/documents/${encodeURIComponent(docId)}/file`, {
-      credentials: 'same-origin',
+    const res = await fetch(resolveApiUrl(`/api/documents/${encodeURIComponent(docId)}/file`), {
+      credentials: getFetchCredentials(),
       headers,
     });
     if (res.status === 401) unauthorizedHandler?.();
@@ -365,8 +422,8 @@ export const api = {
   downloadExport: async (format: 'json' | 'csv', paperId?: string) => {
     const headers = new Headers({ 'X-Requested-With': 'MyQuizAI' });
     if (memoryToken) headers.set('Authorization', `Bearer ${memoryToken}`);
-    const url = `/api/questions/export?format=${format}${paperId ? `&paperId=${encodeURIComponent(paperId)}` : ''}`;
-    const res = await fetch(url, { credentials: 'same-origin', headers });
+    const url = resolveApiUrl(`/api/questions/export?format=${format}${paperId ? `&paperId=${encodeURIComponent(paperId)}` : ''}`);
+    const res = await fetch(url, { credentials: getFetchCredentials(), headers });
     if (res.status === 401) unauthorizedHandler?.();
     if (!res.ok) throw new Error('Export failed.');
     return res.blob();
@@ -499,7 +556,7 @@ export const api = {
   downloadFullBackup: async () => {
     const headers = new Headers({ 'X-Requested-With': 'MyQuizAI' });
     if (memoryToken) headers.set('Authorization', `Bearer ${memoryToken}`);
-    const res = await fetch('/api/backup/export', { credentials: 'same-origin', headers });
+    const res = await fetch(resolveApiUrl('/api/backup/export'), { credentials: getFetchCredentials(), headers });
     if (res.status === 401) unauthorizedHandler?.();
     if (!res.ok) throw new Error('Backup export failed.');
     return res.blob();

@@ -10,6 +10,7 @@ import {
   claimInitialPasscode,
   clearSessionCookie,
   extractAuthFromRequest,
+  getAllowedOrigins,
   getAuthSource,
   hasConfiguredSessionSecret,
   isAuthConfigured,
@@ -72,6 +73,30 @@ initDatabase();
 
 const app = express();
 app.set('trust proxy', 1);
+
+// Strict allowlisted CORS (never wildcard) for split frontend/backend production hosting (e.g. Vercel -> persistent Node host)
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin) {
+    const normalizedOrigin = origin.replace(/\/+$/, '');
+    if (getAllowedOrigins().has(normalizedOrigin)) {
+      res.setHeader('Access-Control-Allow-Origin', normalizedOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, X-Requested-With, X-Google-Access-Token'
+      );
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    }
+  }
+  next();
+});
+
 app.use(express.json({ limit: '150mb' }));
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -4975,6 +5000,11 @@ api.get('/firebase/health', async (_req, res) => {
 });
 
 app.use('/api', api);
+
+// Explicit JSON 404 for unknown /api/* routes (never fall through to SPA index.html)
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
 
 // Multer & API error handler
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
