@@ -3,13 +3,13 @@ import {
   readJsonBody,
   requireAuthenticatedRequest,
   setNoStoreHeaders,
-} from '../../_lib/auth';
-import { isFirebaseAdminConfigured } from '../../_lib/firebaseAdmin';
+} from '../../_lib/auth.js';
+import { isFirebaseAdminConfigured } from '../../_lib/firebaseAdmin.js';
 import {
   createFirestoreQuestionStore,
   upsertPaperToFirestoreService,
   type PaperImportPayload,
-} from '../../_lib/questionStore';
+} from '../../_lib/questionStore.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   setNoStoreHeaders(res);

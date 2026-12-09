@@ -7,7 +7,7 @@ import type {
   PaperSubjectSummary,
   QuestionBank,
   Subject,
-} from '../../src/types';
+} from '../../src/types.js';
 import {
   computeGoogleDocSyncDiff,
   computeQuestionFingerprints,
@@ -18,16 +18,16 @@ import {
   type ExistingBankHashRow,
   type ExistingLinkedQuestionRow,
   type GoogleDocOptionKey,
-} from '../../server/googleDocs';
+} from '../../server/googleDocs.js';
 
 export type LiveGoogleDocFetchResult = Awaited<ReturnType<typeof fetchGoogleDocLive>>;
-import { getAdminDb } from './firebaseAdmin';
+import { getAdminDb } from './firebaseAdmin.js';
 import {
   isValidFirestoreDocId,
   normalizeQuestionHash,
   UNCLASSIFIED_SUBJECT_ID,
   type StoredQuestion,
-} from './questionStore';
+} from './questionStore.js';
 
 export const MAX_GOOGLE_DOC_TEXT_LENGTH = 400_000;
 export const MAX_GOOGLE_DOC_SYNC_ITEMS = 500;

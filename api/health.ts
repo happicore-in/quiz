@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getFirebaseAdminStatus } from './_lib/firebaseAdmin';
-import { hasConfiguredSessionSecret, setNoStoreHeaders } from './_lib/auth';
+import { getFirebaseAdminStatus } from './_lib/firebaseAdmin.js';
+import { hasConfiguredSessionSecret, setNoStoreHeaders } from './_lib/auth.js';
 
 export default function handler(req: VercelRequest, res: VercelResponse): void {
   setNoStoreHeaders(res);

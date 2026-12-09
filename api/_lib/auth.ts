@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getAdminAuth, getAdminDb } from './firebaseAdmin';
+import { getAdminAuth, getAdminDb } from './firebaseAdmin.js';
 
 /**
  * MyQuiz AI — Vercel Serverless Passcode Authentication & Firestore Session Bridge

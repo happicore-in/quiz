@@ -10,14 +10,14 @@ import type {
   QuestionBank,
   Subject,
   VerificationStatus,
-} from '../../src/types';
+} from '../../src/types.js';
 import {
   computeExtractionStatus,
   parseRawQuestionText,
   parseSingleQuestionBlock,
   type ParsedQuestionItem,
-} from '../../server/parser';
-import { getAdminDb } from './firebaseAdmin';
+} from '../../server/parser.js';
+import { getAdminDb } from './firebaseAdmin.js';
 
 export const UNCLASSIFIED_SUBJECT_ID = 'sub_unclassified';
 export const MAX_PASTE_TEXT_LENGTH = 250_000;

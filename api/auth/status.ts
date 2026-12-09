@@ -9,8 +9,8 @@ import {
   setNoStoreHeaders,
   setSetupNonceCookie,
   verifyActiveSession,
-} from '../_lib/auth';
-import { isFirebaseAdminConfigured } from '../_lib/firebaseAdmin';
+} from '../_lib/auth.js';
+import { isFirebaseAdminConfigured } from '../_lib/firebaseAdmin.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   setNoStoreHeaders(res);

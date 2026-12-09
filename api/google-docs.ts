@@ -3,8 +3,8 @@ import {
   readJsonBody,
   requireAuthenticatedRequest,
   setNoStoreHeaders,
-} from './_lib/auth';
-import { isFirebaseAdminConfigured } from './_lib/firebaseAdmin';
+} from './_lib/auth.js';
+import { isFirebaseAdminConfigured } from './_lib/firebaseAdmin.js';
 import {
   createFirestoreGoogleDocsStore,
   importSyncGoogleDocService,
@@ -14,7 +14,7 @@ import {
   unlinkGoogleDocSourceService,
   type ImportSyncPayload,
   type ParsePreviewInput,
-} from './_lib/googleDocsStore';
+} from './_lib/googleDocsStore.js';
 
 /**
  * Consolidated Google Docs Integration Serverless Function (1 Vercel Function for all 5 routes).

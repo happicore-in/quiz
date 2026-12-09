@@ -4,7 +4,7 @@ import {
   parseRawQuestionText,
   parseSingleQuestionBlock,
   toAsciiDigits,
-} from './parser.ts';
+} from './parser.js';
 
 export type GoogleDocOptionKey = 'A' | 'B' | 'C' | 'D';
 
