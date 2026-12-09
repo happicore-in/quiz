@@ -213,6 +213,10 @@ export function GoogleDocsSyncView({
       }
     }
 
+    if (preview?.header.subject) {
+      pushPresetSubject(preview.header.subject, preview.header.subject);
+    }
+
     for (const s of subjects) {
       const key = s.name.toLowerCase();
       if (seen.has(key)) continue;
@@ -226,7 +230,7 @@ export function GoogleDocsSyncView({
     }
 
     return opts;
-  }, [activeExamPreset, subjects]);
+  }, [activeExamPreset, preview?.header.subject, subjects]);
 
   const resolvedSelectedSubjectId = useMemo(() => {
     if (selectedSubjectValue.startsWith('id:')) return selectedSubjectValue.slice(3);
@@ -454,6 +458,8 @@ export function GoogleDocsSyncView({
     setNoticeMsg(null);
     try {
       const selectedOpt = subjectDropdownOptions.find((o) => o.value === selectedSubjectValue);
+      const fallbackSubjectId = selectedSubjectValue.startsWith('id:') ? selectedSubjectValue.slice(3) : undefined;
+      const fallbackSubjectName = selectedSubjectValue.startsWith('name:') ? selectedSubjectValue.slice(5) : undefined;
       const examPresetName = activeExamPreset ? activeExamPreset.label : customExamName.trim();
 
       const res = await api.importSyncGoogleDoc({
@@ -463,8 +469,8 @@ export function GoogleDocsSyncView({
         modifiedTime: preview.modifiedTime,
         contentHash: preview.contentHash,
         examPreset: examPresetName,
-        subjectId: selectedOpt?.subjectId,
-        subjectName: selectedOpt?.subjectName,
+        subjectId: selectedOpt?.subjectId ?? fallbackSubjectId,
+        subjectName: selectedOpt?.subjectName ?? fallbackSubjectName,
         chapterId: selectedChapterId || null,
         paperName: paperName.trim() || preview.title,
         markRemovedFromDoc: true,

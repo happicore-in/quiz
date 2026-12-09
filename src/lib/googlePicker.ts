@@ -1,4 +1,4 @@
-import { FIREBASE_PROJECT_NUMBER } from './firebase.ts';
+import { FIREBASE_PROJECT_NUMBER, firebaseConfig } from './firebase.ts';
 
 export interface PickedGoogleDoc {
   id: string;
@@ -40,6 +40,7 @@ interface GooglePickerWindow extends Window {
       PickerBuilder: new () => {
         addView: (view: unknown) => unknown;
         setAppId?: (appId: string) => unknown;
+        setDeveloperKey?: (developerKey: string) => unknown;
         setOAuthToken: (token: string) => unknown;
         setCallback: (cb: (data: GooglePickerResponse) => void) => unknown;
         setOrigin: (origin: string) => unknown;
@@ -141,6 +142,9 @@ export async function openGoogleDocsPicker(accessToken: string): Promise<PickedG
     // Bind Picker explicitly to GCP project quiz-754ff (project number 384905498523) for drive.file grants
     if (typeof builder.setAppId === 'function') {
       builder.setAppId(FIREBASE_PROJECT_NUMBER);
+    }
+    if (firebaseConfig.apiKey && typeof builder.setDeveloperKey === 'function') {
+      builder.setDeveloperKey(firebaseConfig.apiKey);
     }
     builder.setOAuthToken(accessToken);
     builder.setOrigin(pickerOrigin);

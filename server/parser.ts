@@ -79,6 +79,18 @@ export function toAsciiDigits(input: string): string {
   return input.replace(/[०-९]/g, (ch) => DEVANAGARI_DIGIT_MAP[ch] ?? ch);
 }
 
+/**
+ * Pure Unicode-safe normalized question hash shared by SQLite (`server/db.ts`),
+ * Google Docs sync (`server/googleDocs.ts`), and Firestore (`api/_lib/*`).
+ */
+export function normalizeQuestionHash(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\s\p{P}\p{S}]+/gu, '')
+    .trim()
+    .slice(0, 240);
+}
+
 const PAGE_MARKER_REGEX = /^\[\[PAGE:(\d+)\]\]$/;
 
 const EXPLICIT_SECTION_REGEX =

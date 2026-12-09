@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
-import { normalizeQuestionHash } from './db.ts';
-import { parseRawQuestionText, parseSingleQuestionBlock, toAsciiDigits } from './parser.ts';
+import {
+  normalizeQuestionHash,
+  parseRawQuestionText,
+  parseSingleQuestionBlock,
+  toAsciiDigits,
+} from './parser.ts';
 
 export type GoogleDocOptionKey = 'A' | 'B' | 'C' | 'D';
 
